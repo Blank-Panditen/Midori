@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Midori</title>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#04140f;--leaf:#124a3a;--emerald:#2ee6a0;--mist:#c9f7e3;--sakura:#ffb3c7;--dim:#7fb5a0;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Zen Maru Gothic",system-ui,sans-serif;color:var(--mist);background:radial-gradient(circle at 15% 5%,#0f4a38,transparent 50%),var(--ink);background-attachment:fixed;min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--emerald);outline-offset:2px;border-radius:8px}
+#petals{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.petal{position:absolute;top:-20px;width:11px;height:8px;background:var(--sakura);border-radius:150% 0 150% 0;opacity:.5;animation:fall linear infinite}
+@keyframes fall{to{transform:translate(var(--dx),110vh) rotate(540deg)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.petal{display:none}.art{animation:none!important}}
+.wrap{position:relative;max-width:640px;margin:0 auto;padding:28px 16px 120px}
+h1{font-size:1.6rem;margin-bottom:18px}
+h1 span{color:var(--emerald)}
+.row{display:grid;grid-template-columns:46px 1fr;gap:14px;align-items:center;width:100%;text-align:left;padding:8px 10px;border-radius:16px}
+.row:hover{background:#2ee6a012}
+.row.on{background:#2ee6a01f}
+.row.on .t::before{content:"✦ ";color:var(--sakura)}
+.row img,.bar img{width:46px;height:46px;border-radius:12px;object-fit:cover;background:var(--leaf)}
+.t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a{color:var(--dim);font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row>div,.bar>div{min-width:0}
+.msg{color:var(--dim);text-align:center;padding:30px 0}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0));background:#082219ee;border-top:1px solid #2ee6a033;backdrop-filter:blur(10px);display:none}
+.bar .in{max-width:640px;margin:0 auto;display:grid;grid-template-columns:46px 1fr auto;gap:14px;align-items:center}
+.bar img{border-radius:50%;animation:spin 14s linear infinite;animation-play-state:paused}
+.bar.playing img{animation-play-state:running}
+.ctl{display:flex;gap:6px;align-items:center}
+.ctl button{width:42px;height:42px;border-radius:50%;display:grid;place-items:center}
+.ctl button:hover{background:#2ee6a01a}
+.ctl .go{width:50px;height:50px;background:var(--emerald);color:var(--ink)}
+svg{width:22px;height:22px;fill:currentColor}
+#setup{position:relative;max-width:480px;margin:10vh auto 0;padding:28px 22px;border-radius:26px;background:#0b2f24;border:1px solid #2ee6a026;display:none}
+#setup p,#setup li{color:var(--dim);line-height:1.6}
+#setup ol{margin:14px 0 16px 20px}
+#setup a{color:var(--emerald)}
+code{background:var(--ink);padding:2px 7px;border-radius:7px;color:var(--mist);word-break:break-all;font-size:.85rem}
+#cid{width:100%;padding:12px 16px;border-radius:14px;border:1px solid #2ee6a044;background:var(--ink);color:var(--mist);font:inherit;margin-bottom:12px}
+.cta{width:100%;padding:13px;border-radius:999px;background:var(--emerald);color:var(--ink);font-weight:700}
+.err{color:var(--sakura);margin-top:10px;font-size:.9rem}
+</style>
+</head>
+<body>
+<div id="petals" aria-hidden="true"></div>
+
+<section id="setup">
+  <h1>Midori <span>みどり</span></h1>
+  <ol>
+    <li>Create a Spotify app at <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>.</li>
+    <li>Add this redirect URI: <code id="ruri"></code></li>
+    <li>Paste its client ID here.</li>
+  </ol>
+  <input id="cid" placeholder="Client ID" aria-label="Spotify client ID" autocomplete="off">
+  <button class="cta" id="connect">Connect Spotify</button>
+  <p class="err" id="setupMsg"></p>
+</section>
+
+<div class="wrap" id="app" style="display:none">
+  <h1>Midori <span>みどり</span></h1>
+  <div id="list"></div>
+  <div id="sentinel" class="msg">(・ω・) Loading your songs…</div>
+</div>
+
+<div class="bar" id="bar">
+  <div class="in">
+    <img id="art" class="art" alt="">
+    <div><div class="t" id="title"></div><div class="a" id="artist"></div></div>
+    <div class="ctl">
+      <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 6v12z"/></svg></button>
+      <button class="go" id="toggle" aria-label="Play"><svg id="ico" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+      <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18V6l8.5 6z"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s),LS=localStorage;
+const SCOPES="streaming user-read-email user-read-private user-library-read user-modify-playback-state user-read-playback-state";
+const redirect=location.origin+location.pathname;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+for(let i=0;i<8;i++){const p=document.createElement("span");p.className="petal";p.style.cssText=`left:${Math.random()*100}%;--dx:${-80+Math.random()*160}px;animation-duration:${14+Math.random()*14}s;animation-delay:${-Math.random()*20}s`;$("#petals").append(p)}
+
+/* login (PKCE) */
+const rnd=n=>{const a=new Uint8Array(n);crypto.getRandomValues(a);return[...a].map(x=>"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[x%62]).join("")};
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+async function login(){
+  const id=$("#cid").value.trim();
+  if(!id){$("#setupMsg").textContent="Paste your client ID first.";return}
+  LS.cid=id;const v=rnd(64);LS.verifier=v;
+  const ch=b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)));
+  location.href="https://accounts.spotify.com/authorize?"+new URLSearchParams({client_id:id,response_type:"code",redirect_uri:redirect,scope:SCOPES,code_challenge_method:"S256",code_challenge:ch});
+}
+async function tokenReq(body){
+  const r=await fetch("https://accounts.spotify.com/api/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:LS.cid,...body})});
+  const j=await r.json();if(!r.ok)throw j;
+  LS.access=j.access_token;if(j.refresh_token)LS.refresh=j.refresh_token;LS.exp=Date.now()+j.expires_in*1000-60000;
+}
+async function token(){if(Date.now()>+LS.exp)await tokenReq({grant_type:"refresh_token",refresh_token:LS.refresh});return LS.access}
+async function api(path,opt={}){
+  const r=await fetch("https://api.spotify.com/v1"+path,{...opt,headers:{Authorization:"Bearer "+await token(),"Content-Type":"application/json"}});
+  if(r.status===204)return null;if(!r.ok)throw new Error(r.status);return r.json();
+}
+
+/* songs (loads more as you scroll) */
+let tracks=[],nextUrl="/me/tracks?limit=50",loading=false,curUri="";
+async function more(){
+  if(!nextUrl||loading)return;loading=true;
+  try{
+    const j=await api(nextUrl);
+    tracks.push(...j.items.map(i=>i.track).filter(Boolean));
+    nextUrl=j.next?j.next.replace("https://api.spotify.com/v1",""):null;
+  }catch(e){$("#sentinel").textContent="Couldn’t load your songs. Reload the page.";nextUrl=null}
+  loading=false;draw();
+}
+function draw(){
+  $("#list").innerHTML=tracks.map((t,i)=>{
+    const img=(t.album.images[2]||t.album.images[0]||{}).url||"";
+    return `<button class="row${t.uri===curUri?" on":""}" data-i="${i}"><img src="${esc(img)}" alt="" loading="lazy"><div><div class="t">${esc(t.name)}</div><div class="a">${esc(t.artists.map(a=>a.name).join(", "))}</div></div></button>`}).join("");
+  const s=$("#sentinel");
+  if(!nextUrl&&s.textContent.startsWith("(")) s.textContent=tracks.length?"":"(・_・) No saved songs yet. Like a song in Spotify and it shows up here.";
+  if(!nextUrl&&!tracks.length==false) s.style.display="none";
+}
+$("#list").onclick=e=>{const r=e.target.closest(".row");if(r)play(+r.dataset.i)};
+new IntersectionObserver(es=>es[0].isIntersecting&&more(),{rootMargin:"400px"}).observe($("#sentinel"));
+
+/* player */
+let player,dev;
+function startPlayer(){
+  window.onSpotifyWebPlaybackSDKReady=()=>{
+    player=new Spotify.Player({name:"Midori",getOAuthToken:async cb=>cb(await token()),volume:.7});
+    player.addListener("ready",({device_id})=>dev=device_id);
+    player.addListener("player_state_changed",render);
+    player.addListener("account_error",()=>alert("Playing in the browser needs Spotify Premium."));
+    player.addListener("authentication_error",()=>alert("Spotify login expired. Clear this site’s data and connect again."));
+    player.connect();
+  };
+  const s=document.createElement("script");s.src="https://sdk.scdn.co/spotify-player.js";document.body.append(s);
+}
+async function play(i){
+  if(!dev)return alert("The player is still starting. Try again in a moment.");
+  player.activateElement();
+  try{await api("/me/player/play?device_id="+dev,{method:"PUT",body:JSON.stringify({uris:tracks.slice(i,i+100).map(t=>t.uri)})})}
+  catch(e){alert("Couldn’t start that song. Try again.")}
+}
+function render(s){
+  if(!s)return;
+  const t=s.track_window.current_track;curUri=t.uri;
+  $("#bar").style.display="block";$("#bar").classList.toggle("playing",!s.paused);
+  $("#title").textContent=t.name;$("#artist").textContent=t.artists.map(a=>a.name).join(", ");
+  $("#art").src=(t.album.images[2]||t.album.images[0]||{}).url||"";
+  $("#ico").innerHTML=s.paused?'<path d="M8 5v14l11-7z"/>':'<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>';
+  $("#toggle").setAttribute("aria-label",s.paused?"Play":"Pause");
+  document.querySelectorAll(".row").forEach(r=>r.classList.toggle("on",tracks[+r.dataset.i]?.uri===curUri));
+}
+$("#toggle").onclick=()=>player&&player.togglePlay();
+$("#prev").onclick=()=>player&&player.previousTrack();
+$("#next").onclick=()=>player&&player.nextTrack();
+
+/* start */
+$("#connect").onclick=login;
+$("#ruri").textContent=redirect;
+(async function(){
+  const p=new URLSearchParams(location.search);
+  if(p.get("code")){
+    try{await tokenReq({grant_type:"authorization_code",code:p.get("code"),redirect_uri:redirect,code_verifier:LS.verifier})}
+    catch(e){LS.removeItem("access");$("#setupMsg").textContent="Login failed. Check the client ID and that the redirect URI matches exactly."}
+    history.replaceState({},"",redirect);
+  }
+  if(!LS.access){
+    $("#setup").style.display="block";$("#cid").value=LS.cid||"";
+    if(location.hostname==="localhost")$("#setupMsg").textContent="Open this page at 127.0.0.1 instead of localhost. Spotify requires it.";
+    return;
+  }
+  $("#app").style.display="block";startPlayer();more();
+})();
+</script>
+</body>
+</html>
